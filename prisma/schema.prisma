@@ -1,0 +1,177 @@
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+enum Role {
+  ADMIN
+  MEMBER
+  CLIENT
+}
+
+enum PostStatus {
+  DRAFT
+  PENDING_APPROVAL
+  SCHEDULED
+  PUBLISHED
+  FAILED
+}
+
+enum Platform {
+  FACEBOOK
+  INSTAGRAM
+  TWITTER
+  LINKEDIN
+  TIKTOK
+}
+
+model User {
+  id            String            @id @default(cuid())
+  name          String?
+  email         String            @unique
+  emailVerified DateTime?
+  image         String?
+  password      String?           // Hashed password for credentials auth
+  createdAt     DateTime          @default(now())
+  updatedAt     DateTime          @updatedAt
+  accounts      Account[]
+  sessions      Session[]
+  memberships   WorkspaceMember[]
+  postsCreated  Post[]            @relation("PostCreator")
+  reviews       ApprovalLog[]
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Workspace {
+  id              String            @id @default(cuid())
+  name            String
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  members         WorkspaceMember[]
+  socialProfiles  SocialProfile[]
+  posts           Post[]
+  inboxThreads    InboxThread[]
+  keywordMentions KeywordMention[]
+}
+
+model WorkspaceMember {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        Role      @default(MEMBER)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user        User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+}
+
+model SocialProfile {
+  id          String   @id @default(cuid())
+  workspaceId String
+  platform    Platform
+  name        String   // Profile name e.g. "BrandFlow HQ"
+  handle      String   // e.g. "@brandflow_hq"
+  avatarUrl   String?
+  status      String   @default("CONNECTED") // CONNECTED, DISCONNECTED, EXPIRED
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  posts       Post[]   @relation("PostProfiles")
+}
+
+model Post {
+  id          String          @id @default(cuid())
+  workspaceId String
+  creatorId   String
+  content     String          @db.Text
+  mediaUrls   String[]        // Vercel Blob URLs
+  status      PostStatus      @default(DRAFT)
+  scheduledAt DateTime?
+  publishedAt DateTime?
+  errorReason String?         // If status is FAILED
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  creator     User            @relation("PostCreator", fields: [creatorId], references: [id])
+  profiles    SocialProfile[] @relation("PostProfiles")
+  approvalLogs ApprovalLog[]
+}
+
+model ApprovalLog {
+  id        String   @id @default(cuid())
+  postId    String
+  userId    String
+  action    String   // APPROVE, REJECT
+  comment   String?  @db.Text
+  createdAt DateTime @default(now())
+  post      Post     @relation(fields: [postId], references: [id], onDelete: Cascade)
+  user      User     @relation(fields: [userId], references: [id])
+}
+
+model InboxThread {
+  id          String       @id @default(cuid())
+  workspaceId String
+  platform    Platform
+  senderName  String
+  senderHandle String
+  senderAvatar String?
+  lastMessage String       @db.Text
+  updatedAt   DateTime     @updatedAt
+  workspace   Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  messages    InboxMessage[]
+}
+
+model InboxMessage {
+  id        String      @id @default(cuid())
+  threadId  String
+  sender    String      // "USER", "CUSTOMER"
+  content   String      @db.Text
+  createdAt DateTime    @default(now())
+  thread    InboxThread @relation(fields: [threadId], references: [id], onDelete: Cascade)
+}
+
+model KeywordMention {
+  id          String   @id @default(cuid())
+  workspaceId String
+  keyword     String
+  source      String   // "Twitter", "Web", "Reddit"
+  title       String
+  snippet     String   @db.Text
+  url         String?
+  sentiment   String   // "POSITIVE", "NEUTRAL", "NEGATIVE"
+  publishedAt DateTime
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
